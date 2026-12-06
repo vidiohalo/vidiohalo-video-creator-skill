@@ -1,6 +1,6 @@
 ---
 name: vidiohalo-video-creator
-description: Create Vidiohalo Talking Video jobs and Viral Remake analyses, select or upload Vidiohalo assets, check remaining points, and check task status. Use for the Vidiohalo Agent API on Global or CN. For a user-requested direct model API experiment, follow the named provider's workflow.
+description: Create Vidiohalo Talking Video jobs and Viral Remake jobs, select or upload Vidiohalo assets, check remaining points, and check task status. Use for the Vidiohalo Agent API on Global or CN. For a user-requested direct model API experiment, follow the named provider's workflow.
 ---
 
 # Vidiohalo Video Creator
@@ -31,7 +31,7 @@ This does not create a task or charge points. Report `available_points` as spend
    - Run `list-assets` to reuse existing Vidiohalo assets.
    - For a local file, first confirm the user owns or is authorized to use it, then run `upload --rights-confirmed`.
 4. Summarize the script or instructions, references, output settings, and what the submission starts. Explain that work uses the account's points and plan limits. Confirm before a billable submission unless the user already explicitly approved that exact action.
-5. Submit once. If the outcome is unknown, check the returned task ID if available or ask the user to check Jobs on the same site before considering resubmission.
+5. Submit once. For a remake, keep the request ID and reuse it with the same parameters if the outcome is unknown. Use the returned task ID to check progress.
 6. Return the task ID, current status, and full Vidiohalo detail URL. Use `status` for updates. If a job is waiting for credits or a user action, report the action instead of continuing to poll.
 
 ## One-click talking video
@@ -60,45 +60,19 @@ python3 scripts/vidiohalo.py create-oneclick \
 
 ## Viral remake
 
-Require:
+Ask what to replace and whether to keep the original audio or translate Mandarin/English speech. Use authorized MP4 footage with audio, 5 seconds up to the plan limit. Measure the real duration including fractions. Use an uploaded video asset or direct video URL. For a social share link, use the site preview and disclose the separate parsing fee. Never guess a target, region or duration.
 
-- Exactly one reference source: an existing video asset, public video URL, or supported social-platform share text/link.
-- Clear instructions describing what to change and what to preserve.
+- For one person or product use one matching image. Default to planner for detail, normal for a quick preview, or agent for complex shots. Add --language en or another supported code to translate with agent.
+- For two people use target person, two --person IDs in order and two different regions. For one person and a product use target both with one image of each type. Both combinations use agent and original audio.
+- For translation alone use target voice and --language with no images. Keep the original picture. Custom scripts, voice samples and upscaling are unavailable in remakes.
+- If a target is ambiguous, ask for a frame and box or direct the user to the site picker. Region format is seconds,left,top,right,bottom in the original video, coordinates normalized from the top left.
 
-Supported social platforms: `douyin`, `xiaohongshu`, `kuaishou`, `wechat`, and `bilibili`. Pass the full copied share text; the service extracts the URL.
-
-Person, product, and audio references are optional. Defaults are `720P`, source aspect ratio, and automatic remake planning. Creation queues analysis. When status is `analysis_ready`, open the returned remake link to review the plan and confirm generation. If payment is required, direct the user to the same project page.
-
-Example:
+Run a free quote first. Show the source, selected references and their order, tier, language, billable seconds and points to one decimal. CN uses ¥0.10 per point and Global uses US$0.01. Ask for explicit approval before generating. Copy guided.expected_subunits unchanged and use a fresh UUID per approval. Keep that ID for identical retries. If the quote or settings change, ask again. Never fall back to legacy analysis.
 
 ```bash
-python3 scripts/vidiohalo.py create-remake \
-  --source-url "复制的完整分享文字 https://v.douyin.com/example/" \
-  --platform douyin \
-  --requirements "保留镜头节奏，把人物换成橘猫，所有对白改成东北话" \
-  --resolution 720P
+python3 scripts/vidiohalo.py quote-remake --target person --seconds 12.3 --person asset_person
+python3 scripts/vidiohalo.py create-remake --target person --seconds 12.3 --person asset_person --source-asset asset_video --expected-subunits "$APPROVED_SUBUNITS" --confirm-points --request-id "$REQUEST_ID"
+python3 scripts/vidiohalo.py status "$TASK_ID"
 ```
 
-## Guardrails
-
-- Never submit copyrighted, private, or identity-sensitive material without explicit user authorization.
-- Do not invent asset IDs. List or upload assets first.
-- Do not expose provider names, internal prompts, profit multipliers, or internal resolution aliases.
-- Do not claim completion until `status` reports `completed`.
-- For `401`, stop and ask the user to configure their Agent Key. For `403`, report that the Key may be invalid or revoked.
-- For insufficient points, use the pricing page of the selected site.
-- If safety review rejects the request, say “内容未通过安全审核。如有疑问，请联系客服。” or “This content did not pass the safety review. If you have any questions, please contact support.” Use the user's language.
-
-## AI director and delivery on the website
-
-Open the returned project link to inspect the AI director’s breakdown, see which elements can be retained or replaced, and refine the plan through conversation. Research can help fill factual context, but the user may still need to supply product details or authorized materials. Report the actual blocking reason shown by the project. Preserve the existing project when resolving missing information, credits or validation failures.
-
-The website can automatically generate after a successful analysis when that project has automatic generation enabled. The current Agent creation schema does not expose this option and creates analysis-only projects. At `analysis_ready`, hand off to the same project page. Do not interpret analysis readiness as a completed video.
-
-For completed videos, direct the user to the same detail page to download the result, generate a cover and publishing copy, edit subtitle text/style/font or download SRT, and regenerate supported individual clips. Remake delivery retains the reference/result comparison. These actions are currently web workflows, not commands in this client.
-
-On mobile, open the top-right navigation drawer to reach Jobs, Profile, pricing, language and theme controls. On desktop, use the top navigation. Account keys remain under Profile → Agent.
-
-## Local agents and knowledge bases
-
-This is Vidiohalo’s own video-creation skill. In a compatible host such as WorkBuddy, OpenClaw or Codex, use the user-authorized local documents and knowledge-base results to prepare the script, creative direction and references. Host support for installing and executing SKILL.md packages varies. Keep supplied facts and requested spoken wording intact, ask for missing business facts, then submit the approved content through the selected Vidiohalo site.
+Return the task link and status. For requires_action, surface the reason and link. A queued job is still in progress. On failure, check status before any new submission. See the API reference for rates and targeting examples.

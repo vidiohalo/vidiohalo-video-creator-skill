@@ -7,7 +7,7 @@
 - 查询和复用你的 Vidiohalo 素材；
 - 上传已获授权的图片、音频和视频；
 - 创建一键口播视频；
-- 从公开视频、素材或社交平台分享文本创建爆款复刻；
+- 使用带音轨的视频直链或视频资产，先报价再确认复刻；
 - 查询生成进度，并返回 Vidiohalo 任务详情页。
 
 Skill 创建的任务会像网页端任务一样显示在 Vidiohalo 的“任务”页面中，并使用同一个账户的点数和套餐权限。
@@ -60,71 +60,28 @@ export VIDIOHALO_AGENT_KEY='你的 Agent Key'
 export VIDIOHALO_API_BASE_URL='http://localhost:8000'
 ```
 
-## 自然语言使用
+## 复刻与计费
 
-安装后可以直接对 Agent 说：
+例如“把视频左边和右边的人分别换成这两张照片里的人，保留原声。先告诉我要多少点。”在原片上分别确认两个选框和参考图顺序。智能档支持双人替换，也支持同时换一人和一件商品。单个对象可用快速、精细或智能档。只翻译配音可保留原画面，翻译同时替换一个对象需用智能档。原片需带音轨，至少 5 秒。三档都自动分段。社交分享链接请在网站预览，解析成功另计费。
 
-```text
-用 Vidiohalo 把这段文案做成 9:16 的一键口播视频，人物使用我素材库里的“品牌主理人”，声音使用“主理人音色”：……
-```
+CN 每点 ¥0.10，Global 每点 US$0.01。口播按完整配音时长和额外生成的空镜时长分别计费。复刻按原片秒数向上取整，翻译配音另计，不另收分析费。展示点数四舍五入到一位小数，提交使用接口原样返回的整数 expected_subunits。详见[费率与接口](references/api.md)。
 
-```text
-用 Vidiohalo 爆款复刻这个抖音分享文本，保留镜头节奏，把人物换成橘猫，所有对白改成东北话：……
-```
-
-```text
-帮我查看刚才 Vidiohalo 视频的生成进度。
-```
-
-Agent 会先收集缺少的信息，展示本次生成的摘要和点数消耗提醒，并在你确认后提交。创建请求是计费操作，Skill 不会在结果未知时盲目重试。
-
-## 命令行使用
-
-Skill 附带一个无第三方依赖的 Python 客户端：
+## 命令行示例
 
 ```bash
+python3 scripts/vidiohalo.py balance
 python3 scripts/vidiohalo.py list-assets
+python3 scripts/vidiohalo.py quote-remake --target product --seconds 8.3 --product asset_product
 ```
 
-上传已授权素材：
+核对报价后，取得用户对素材与扣费的明确确认。将返回的 guided.expected_subunits 填入 APPROVED_SUBUNITS，每次新确认生成一个 REQUEST_ID。超时重试必须沿用同一编号和参数。
 
 ```bash
-python3 scripts/vidiohalo.py upload ./person.png --rights-confirmed
+python3 scripts/vidiohalo.py create-remake --target product --seconds 8.3 --product asset_product --source-asset asset_video --expected-subunits "$APPROVED_SUBUNITS" --confirm-points --request-id "$REQUEST_ID"
+python3 scripts/vidiohalo.py status "$TASK_ID"
 ```
 
-创建一键口播：
-
-```bash
-python3 scripts/vidiohalo.py create-oneclick \
-  --script '完整口播文案' \
-  --person asset_123 \
-  --voice asset_456 \
-  --resolution 720P \
-  --aspect-ratio 9:16
-```
-
-创建爆款复刻：
-
-```bash
-python3 scripts/vidiohalo.py create-remake \
-  --source-url '完整复制的分享文字 https://v.douyin.com/example/' \
-  --platform douyin \
-  --requirements '保留镜头节奏，把人物换成橘猫，所有对白改成东北话' \
-  --resolution 720P
-```
-
-查询任务状态：
-
-```bash
-python3 scripts/vidiohalo.py status job_xxx
-python3 scripts/vidiohalo.py status remake_xxx
-```
-
-支持的社交平台包括抖音、小红书、快手、微信视频号和哔哩哔哩。可以直接传入平台复制出来的完整分享文本，Vidiohalo 会提取其中的链接。
-
-## 分析、导演与交付
-
-爆款复刻提交后先分析参考视频。当前技能创建的项目需要打开返回的项目链接查看拆解、可复刻范围和具体阻断原因，再继续生成。可以在项目页与 AI 导演对话、补充资料和调整要求。网页创建的项目可启用分析通过后自动生成。
+2.0 版用结构化目标和选框替代旧版自由描述。旧版调用仍可查询已有任务。新任务在确认后直接生成。更多示例见 [SKILL.md](SKILL.md)。
 
 一键口播支持脚本、参考素材、已有音色 ID 和语速。要使用完整朗读原声或确认过的配音，请进入网页一键口播流程。成片页面可下载视频、生成封面和发布文案、调整字幕并下载 SRT，以及重做支持调整的片段。
 
