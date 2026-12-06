@@ -7,6 +7,8 @@ import argparse
 import json
 import mimetypes
 import os
+import re
+import math
 import uuid
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -36,10 +38,13 @@ def open_request(request: Request) -> object:
         raise SystemExit(f"Cannot reach Vidiohalo: {error.reason}") from error
 
 
-def request_json(method: str, path: str, payload: dict | None = None) -> object:
+def request_json(method: str, path: str, payload: dict | None = None, *, request_id: str | None = None) -> object:
     base, key = config()
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
-    return open_request(Request(f"{base}{path}", data=body, method=method, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}))
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    if request_id is not None:
+        headers["Idempotency-Key"] = request_id
+    return open_request(Request(f"{base}{path}", data=body, method=method, headers=headers))
 
 
 def upload(path: Path) -> object:
@@ -60,6 +65,13 @@ def upload(path: Path) -> object:
 def add_output_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--resolution", choices=["720P", "2K"], default="720P")
     parser.add_argument("--aspect-ratio", default=None)
+
+
+def parse_region(value: str) -> dict:
+    values = [float(number) for number in value.split(",")]
+    if len(values) != 5 or not all(map(math.isfinite, values)):
+        raise argparse.ArgumentTypeError("Use TIME,LEFT,TOP,RIGHT,BOTTOM")
+    return dict(zip(("time", "left", "top", "right", "bottom"), values))
 
 
 def main() -> None:
@@ -86,16 +98,23 @@ def main() -> None:
     oneclick.add_argument("--speech-rate", type=int, default=0)
     add_output_options(oneclick)
 
-    remake = sub.add_parser("create-remake")
+    options = argparse.ArgumentParser(add_help=False)
+    options.add_argument("--target", required=True, choices=["person", "product", "both", "voice"])
+    options.add_argument("--tier", choices=["normal", "planner", "agent", "source"])
+    options.add_argument("--seconds", type=float, required=True, help="Measured source duration, including fractions")
+    options.add_argument("--language", help="Translate to this language code. Omit to keep the soundtrack.")
+    options.add_argument("--person", action="append", default=[])
+    options.add_argument("--product", action="append", default=[])
+    for region in ("person", "second-person", "product"):
+        options.add_argument("--" + region + "-region", type=parse_region, metavar="TIME,LEFT,TOP,RIGHT,BOTTOM")
+    sub.add_parser("quote-remake", parents=[options])
+    remake = sub.add_parser("create-remake", parents=[options])
     source = remake.add_mutually_exclusive_group(required=True)
     source.add_argument("--source-asset")
-    source.add_argument("--source-url")
-    remake.add_argument("--platform", choices=["direct", "wechat", "douyin", "xiaohongshu", "kuaishou", "bilibili"], default="direct")
-    remake.add_argument("--requirements", required=True)
-    remake.add_argument("--person", action="append", default=[])
-    remake.add_argument("--product", action="append", default=[])
-    remake.add_argument("--audio", action="append", default=[])
-    add_output_options(remake)
+    source.add_argument("--source-url", help="Public direct video URL")
+    remake.add_argument("--expected-subunits", type=int, required=True)
+    remake.add_argument("--confirm-points", action="store_true", required=True)
+    remake.add_argument("--request-id", required=True, help="Reuse this ID for retries of one confirmed submission")
 
     args = parser.parse_args()
     if args.command == "balance":
@@ -123,15 +142,33 @@ def main() -> None:
             }[args.speaker]
         result = request_json("POST", "/agent/v1/creations", payload)
     else:
-        uses_asset = bool(args.source_asset)
-        result = request_json("POST", "/agent/v1/creations", {
-            "workflow": "remake", "source_kind": "asset" if uses_asset else "url",
-            "source_platform": "direct" if uses_asset else args.platform,
-            "source_asset_id": args.source_asset, "source_url": None if uses_asset else args.source_url,
-            "requirements": args.requirements,
-            "person_asset_ids": args.person, "product_asset_ids": args.product, "audio_asset_ids": args.audio,
-            "resolution": args.resolution, "aspect_ratio": args.aspect_ratio or "source",
-        })
+        if not math.isfinite(args.seconds) or args.seconds < 5:
+            parser.error("Use the measured source duration (at least five seconds)")
+        default_tier = "source" if args.target == "voice" else (
+            "agent" if args.target == "both" or args.language or args.second_person_region else "planner"
+        )
+        guided = {"tier": args.tier or default_tier, "target": args.target, "seconds": args.seconds,
+                  "audio_mode": "translate" if args.language else "original"}
+        if args.language:
+            guided["target_language"] = args.language
+        for field in ("person_region", "second_person_region", "product_region"):
+            if getattr(args, field):
+                guided[field] = getattr(args, field)
+        payload = {"guided": guided, "person_asset_ids": args.person, "product_asset_ids": args.product}
+        if args.command == "quote-remake":
+            result = request_json("POST", "/agent/v1/remake-quote", payload)
+        else:
+            if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", args.request_id):
+                remake.error("--request-id must be 16–128 letters, digits, underscores or hyphens")
+            # An older server could silently ignore guided and start a paid legacy analysis.
+            quote = request_json("POST", "/agent/v1/remake-quote", payload)
+            if quote["guided"]["expected_subunits"] != args.expected_subunits:
+                remake.error("Quote changed. Ask the user to confirm the new quote.")
+            payload.update(workflow="remake", source_kind="asset" if args.source_asset else "url",
+                           source_asset_id=args.source_asset, source_url=args.source_url, requirements=args.target,
+                           guided=quote["guided"], confirmed=True)
+            result = request_json("POST", "/agent/v1/creations", payload, request_id=args.request_id)
+            result["request_id"] = args.request_id
     if isinstance(result, dict) and isinstance(result.get("detail_url"), str) and result["detail_url"].startswith("/"):
         base, _key = config()
         result["detail_url"] = f"{base.removesuffix('/api')}{result['detail_url']}"

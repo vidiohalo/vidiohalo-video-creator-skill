@@ -45,47 +45,43 @@ All point values are already display units. No user session cookie is needed. Mi
 
 Resolution values are `720P` and `2K`. Aspect ratios are `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, and `9:16`. Speech rate ranges from `-50` to `100`.
 
-### Viral remake
+### Guided viral remake
+
+POST `/agent/v1/remake-quote` with the following JSON. This read-only call checks the selection, reference count and plan. Asset ownership, media and actual duration are checked when processing the submission.
 
 ```json
-{
-  "workflow": "remake",
-  "source_kind": "url",
-  "source_platform": "douyin",
-  "source_url": "full copied share text containing https://...",
-  "requirements": "保留镜头节奏，更换人物和对白",
-  "person_asset_ids": [],
-  "product_asset_ids": [],
-  "audio_asset_ids": [],
-  "resolution": "720P",
-  "aspect_ratio": "source"
-}
+{"guided":{"target":"person","tier":"agent","audio_mode":"original","seconds":20.108,
+"person_region":{"time":1.5,"left":0.05,"top":0.1,"right":0.45,"bottom":0.9},
+"second_person_region":{"time":1.5,"left":0.55,"top":0.1,"right":0.95,"bottom":0.9}},
+"person_asset_ids":["asset_first","asset_second"],"product_asset_ids":[]}
 ```
 
-For an asset source, use `source_kind=asset`, `source_platform=direct`, and `source_asset_id`. Supported URL platforms are `direct`, `wechat`, `douyin`, `xiaohongshu`, `kuaishou`, and `bilibili`.
+Use distinct authorized JPG, PNG or WebP images up to 20 MB each. Map the first and second boxes to their respective images, in order. For single targets, person_region or product_region is optional. Use the original frame time in seconds. Each side must span at least 2% of the picture. Long videos are split and rejoined automatically. Only the matching segment receives frame coordinates.
 
-Resolution values are `720P` and `2K` for both workflows.
+| Target | References | Tier and sound |
+| --- | --- | --- |
+| person or product | One matching image | normal, planner or agent with original audio. Translation requires agent |
+| person with two boxes | Two person images | agent, original |
+| both | One person and one product | agent, original |
+| voice | None | source, translate |
 
-## Response and status
+Use audio_mode translate with target_language for clear Mandarin or English speech. Supported codes are zh en ja ko de fr pt-BR th id vi ms fil it ru nl pl tr sv es-ES es-MX ar pt-PT fi da no cs hu el ro hi. Dubbing is limited to 360 seconds and the account plan. On-screen text stays unchanged.
 
-The response contains `id`, `workflow`, `status`, relative `detail_url`, and `created_at`. Query `GET /agent/v1/creations/{id}`. Prefix `job_` is one-click and `remake_` is viral remake. Terminal statuses are `completed`, `failed`, and `canceled`.
+After approval POST `/agent/v1/creations` with the same reference arrays, the full returned guided object, workflow remake, confirmed true, requirements set to the target name and source_kind asset plus source_asset_id (or url plus a direct source_url). Send Idempotency-Key with 16–128 letters, digits, underscores or hyphens. Omit legacy output and analysis options. An old client omitting guided may invoke legacy analysis. A successful guided submission goes directly to generation_queued.
 
-## Errors
+GET `/agent/v1/creations/{id}` for status, detail_url, expected_subunits and completed actual_subunits. Resolve relative links against the site origin. Reuse the same key and identical payload on timeout. For changed pricing obtain fresh consent. For insufficient balance open the site to top up. Never resubmit an existing job just to check it.
 
-- `400`: invalid source, material, duration/plan violation, or malformed request.
-- `401`: missing Agent Key.
-- `403`: invalid or revoked Agent Key.
-- `402`: insufficient points.
-- `413`/`415`: upload size/type problem.
-- `429`: rate limit; wait before retrying.
-- `5xx`: service/provider failure. Query an already returned task ID before considering another create request.
+### Point accounting
 
-## Current workflow boundaries
+CN uses ¥0.10 per point. Global uses US$0.01. Each point has 100 subunits. Quote points and balance fields are already in points. Display one decimal and preserve exact subunits for billing. Remakes reserve the combined picture and translation price on whole source seconds rounded up. No separate analysis charge. Social link parsing on the web is separate.
 
-- `create-oneclick --voice-id ID` forwards a known stock or ready cloned voice ID as `tts_speaker`. `--voice` forwards a reference asset, not an original soundtrack. `--speaker male|female` remains a legacy CN shortcut.
-- Original recordings, confirmed preview soundtracks and optional caption-calibration scripts are attached through the Talking Video page. The Agent schema has no fields for those attachments.
-- Agent remake creation maps to `auto_generate=false`. `analysis_ready` requires continuing on the returned project page. Web-created projects may enable automatic generation after analysis.
-- AI director conversations use session-authenticated web endpoints. Agent Keys only authorize the documented `/agent/v1/` API.
-- Status exposes the task state and detail link. When blocked or waiting for input, inspect the existing project for the specific reason and resolve it there.
-- Covers, publishing copy, subtitle editing/SRT export and clip regeneration are available from the web delivery page. They have no commands in this client.
-- Do not hard-code points-per-second or free-credit offers. Use the selected site's pricing and actual task quote. CN one-off plans and Global subscriptions have different billing terms.
+| Operation | CN approx. points/s | Global approx. points/s |
+| --- | ---: | ---: |
+| normal ≈480p, up to 16s per segment | 0.9 | 1.3 |
+| planner ≈768p, up to 16s | 4.3 | 6.5 |
+| agent ≈768p, up to 60s | 8.7 | 13.0 |
+| Translation | 0.8 | 1.2 |
+| Talking video 720p / 2K, entire narration | 4.3 / 7.6 | 6.5 / 11.4 |
+| B-roll 720p / 2K, sum of generated durations | 3.4 / 10.4 | 5.2 / 8.5 |
+
+Talking video and B-roll charges add together even where the pictures overlap. Use the service quote for exact totals and any additional image charges.
