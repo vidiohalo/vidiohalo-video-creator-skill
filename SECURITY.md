@@ -14,4 +14,3 @@ If a key may have been exposed, revoke it immediately in **Vidiohalo → 个人�
 Please do not publish credentials, personal data, or exploitable details in a
 public issue. Report security-sensitive problems through the private contact
 channel listed on [vidiohalo.com](https://vidiohalo.com).
-
